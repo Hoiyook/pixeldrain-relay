@@ -28,7 +28,8 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes pd 2>/dev/null \
             || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null \
             || { echo "RELEASE_UNAVAILABLE $TAG"; exit 1; }
-          exist=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq "[.assets[].name | select(startswith(\"$FNAME.part-\"))] | length" 2>/dev/null || echo 0)
+          ABASE=$(printf '%s' "$FNAME" | sed 's/[^A-Za-z0-9._-]/./g; s/\.\.*/./g; s/^[.]*//; s/[.]*$//')
+          exist=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq "[.assets[].name | select(startswith(\"$ABASE.part-\"))] | length" 2>/dev/null || echo 0)
           if [ "${exist:-0}" -gt 0 ]; then echo "SKIP $FNAME (已中转)"; exit 0; fi
           ok=0
           for attempt in 1 2 3; do
@@ -46,7 +47,9 @@ jobs:
           # 资产名净化（2026-11-18）：# 字符会被 gh CLI 当注释截断——
           # "2025-08#211~213.7z.001" 上传时 stat /tmp/2025-08 not found。
           # 与本地 pd.sh asset_name 同规则（非安全字符→.），两端名一致
-          ABASE=$(printf '%s' "$FNAME" | sed 's/[^A-Za-z0-9._-]/./g')
+          # 与本地 pd.sh asset_name 同规则，并预演 GitHub 入库净化
+          # （折叠连续点、去首尾点）——保证 SKIP 判断与上传名一致
+          # （2026-12-02：GitHub 把双点折叠成单点，raw 前缀永远匹配不到）
           split -b 1900m -d /tmp/pd.bin "/tmp/$ABASE.part-"
           rm -f /tmp/pd.bin
           i=0

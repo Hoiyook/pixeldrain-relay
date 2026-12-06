@@ -29,8 +29,14 @@ jobs:
             || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null \
             || { echo "RELEASE_UNAVAILABLE $TAG"; exit 1; }
           ABASE=$(printf '%s' "$FNAME" | sed 's/[^A-Za-z0-9._-]/./g; s/\.\.*/./g; s/^[.]*//; s/[.]*$//')
+          # 幂等判据必须是「分块**齐全**」而不是「已有任意一块」（2026-12-07）：
+          # 多分卷文件传到一半失败时，已有 1..N-1 块，旧判据直接 SKIP →
+          # 缺的那几块永远不会补，本地拉回循环永远等不到、任务卡死到天荒地老。
+          # 块大小与本地 pd.sh 的 split -b 1900m 一致（1992294400 字节）。
+          NEED=$(( (FSIZE + 1992294400 - 1) / 1992294400 ))
           exist=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq "[.assets[].name | select(startswith(\"$ABASE.part-\"))] | length" 2>/dev/null || echo 0)
-          if [ "${exist:-0}" -gt 0 ]; then echo "SKIP $FNAME (已中转)"; exit 0; fi
+          if [ "${exist:-0}" -ge "$NEED" ]; then echo "SKIP $FNAME (已中转 $exist/$NEED 块)"; exit 0; fi
+          if [ "${exist:-0}" -gt 0 ]; then echo "补块 $FNAME (已有 $exist/$NEED 块，重新中转补齐)"; fi
           ok=0
           for attempt in 1 2 3; do
             rm -f /tmp/pd.bin
